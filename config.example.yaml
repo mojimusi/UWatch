@@ -1,167 +1,46 @@
-# UWatch 轻量多链收 U 支付引擎配置模板
-# 复制为 config.yaml 并填入你的地址池、平台密钥与可选 RPC Key 即可启动
+# UWatch 极简配置模板 —— 填上地址和密钥就能直接跑！
+listen: ":8088"
+public_url: "https://pay.example.com" # 对外访问域名（拼收银台与二维码链接用）
+secret: "change-me-strong-secret"     # 主密钥（单站模式同时用于下单签名、Webhook、BEpusdt 兼容与管理接口）
 
-server:
-  listen: ":8088"
-  public_base_url: "https://pay.example.com"
-  admin_token: "change-me-strong-admin-token"
-  enable_bepusdt_compat: true # 开启后兼容 /api/v1/order/create-transaction（无缝替换 BEpusdt/Epusdt）
-
-database:
-  path: "./data/uwatch.db" # SQLite WAL 单文件存储，零 MySQL / Redis 依赖
-
-order:
-  ttl_seconds: 900                # 待支付有效期（15 分钟）
-  grace_seconds: 900              # 超时宽限期（迟付仍自动捕获并推 TG 一键补单）
-  clock_skew_seconds: 120         # 允许区块时间戳漂移（秒）
-  large_amount_threshold_usd: "500" # 大额自动升级为高确认块数门槛
-  auto_accept_overpaid: false     # 多付时默认交由管理员 TG 确认（改为 true 自动放行）
-
-checkout:
-  enabled: true                   # 托管收银台开关（关闭则纯 Headless API 运行）
-  custom_dir: ""                  # 可选：指定外部目录含 checkout.html 覆盖内置模板
-  default_brand: "UWatch Pay"
-  default_theme: "auto"           # light / dark / auto
-  default_accent: "#10b981"
-
-telegram:
-  enabled: false
-  bot_token: ""                   # 从 @BotFather 获取（也可用环境变量 UWATCH_TG_BOT_TOKEN）
-  admin_chat_ids: []              # 允许执行管理指令与一键补单的管理员 chat_id 列表
-  default_notify_chat_id: ""      # 默认到账播报与 429 节点熔断告警目标
-  alert_throttle_seconds: 300     # 同节点 429 告警节流周期（秒）
-
-# ===== 地址池分组（支持多平台共享 + 专属隔离） =====
-wallet_groups:
-  - group_id: "shared-main"
-    name: "多平台共享主池"
-    strategy: "idle_first"        # idle_first(空闲独占免尾数) / round_robin / weighted
-    description: "多个站点共享轮询，靠活跃唯一槽位精准隔离回调"
-  - group_id: "partner-vip"
-    name: "独立项目专属池"
-    strategy: "round_robin"
-    description: "单独财务隔离的地址分组"
-
-# ===== 纯 Watch-Only 收款地址池（严禁配置私钥！） =====
-addresses:
-  - group_id: "shared-main"
-    chain: "tron"
-    address: "TYourTronReceiveAddress1111111111111"
-    label: "TRON 主钱包-1"
-    daily_limit_usd: "5000"       # 单地址每日上限，超额自动切换池内其他地址
-    max_concurrent: 20
-  - group_id: "shared-main"
-    chain: "tron"
-    address: "TYourTronReceiveAddress2222222222222"
-    label: "TRON 主钱包-2"
-    daily_limit_usd: "5000"
-  - group_id: "shared-main"
-    chain: "bsc"
-    address: "0x1111111111111111111111111111111111111111"
-    label: "EVM 主钱包-1"
-    daily_limit_usd: "10000"
-  - group_id: "shared-main"
-    chain: "bsc"
-    address: "0x2222222222222222222222222222222222222222"
-    label: "EVM 主钱包-2"
-    daily_limit_usd: "10000"
-
-# ===== 多平台接入配置（支持不同回调地址、不同白标品牌、不同匹配精度） =====
-apps:
-  - app_id: "eastflow"
-    name: "EastFlow"
-    api_secret: "change-me-eastflow-hmac-secret"
-    bepusdt_token: "change-me-bepusdt-compat-token"
-    wallet_group_id: "shared-main"
-    default_notify_url: "http://127.0.0.1:8095/api/v1/webhooks/bepusdt"
-    default_redirect_url: "https://eastflow.win/"
-    match_mode: "tolerance"       # tolerance(容差防扣手续费死单) 或 exact(精确)
-    tolerance_usd: "0.05"         # 左闭右开 [expected-0.05, expected+0.05)
-    amount_step_usd: "0.1"        # 溢出步长 0.1，数学上保证相邻区间零重叠
-    brand_name: "EastFlow 收银台"
-    theme: "dark"
-    accent_hex: "#10b981"
-
-  - app_id: "shop_b"
-    name: "CardShop B"
-    api_secret: "change-me-shop-b-secret"
-    wallet_group_id: "shared-main"
-    default_notify_url: "https://shop-b.example.com/api/pay/webhook"
-    match_mode: "exact"
-    amount_step_usd: "0.01"
-    brand_name: "Shop B Checkout"
-    theme: "light"
-    accent_hex: "#2563eb"
-
-# ===== 链与多账号三层 RPC 池配置（已内置 TRON / BSC / Arbitrum / Polygon / Base 默认值，按需覆盖增加多账号 Key） =====
-chains:
+# 多地址轮询：按链直接写列表，自动空闲优先轮询、绝不撞单（严禁放私钥！）
+# 支持链：tron / bsc / arbitrum / polygon / base（要用哪条写哪条）
+wallets:
   tron:
-    enabled: true
-    poll_interval_seconds: 6
-    fallback_log_seconds: 90
-    balance_rpcs:
-      - name: "tron-publicnode"
-        url: "https://tron-rpc.publicnode.com/jsonrpc"
-        rps_limit: 5
-        max_block_range: 50
-      - name: "trongrid-acc-1"
-        url: "https://api.trongrid.io/jsonrpc"
-        headers:
-          TRON-PRO-API-KEY: "your-trongrid-account-1-key"
-        rps_limit: 4
-        max_block_range: 100
-      - name: "trongrid-acc-2"
-        url: "https://api.trongrid.io/jsonrpc"
-        headers:
-          TRON-PRO-API-KEY: "your-trongrid-account-2-key"
-        rps_limit: 4
-        max_block_range: 100
-    log_rpcs:
-      - name: "tron-publicnode"
-        url: "https://tron-rpc.publicnode.com/jsonrpc"
-        rps_limit: 3
-        max_block_range: 50
-      - name: "trongrid-acc-1"
-        url: "https://api.trongrid.io/jsonrpc"
-        headers:
-          TRON-PRO-API-KEY: "your-trongrid-account-1-key"
-        rps_limit: 3
-        max_block_range: 100
-      - name: "trongrid-acc-2"
-        url: "https://api.trongrid.io/jsonrpc"
-        headers:
-          TRON-PRO-API-KEY: "your-trongrid-account-2-key"
-        rps_limit: 3
-        max_block_range: 100
-
+    - "TYourTronAddress1..."
+    - "TYourTronAddress2..."
   bsc:
-    enabled: true
-    poll_interval_seconds: 5
-    fallback_log_seconds: 90
-    balance_rpcs:
-      - name: "bsc-blockrazor"
-        url: "https://bsc.blockrazor.xyz"
-        rps_limit: 8
-        max_block_range: 10
-      - name: "bsc-bnbchain"
-        url: "https://bsc-dataseed.bnbchain.org"
-        rps_limit: 8
-        max_block_range: 10
-      - name: "bsc-1rpc"
-        url: "https://1rpc.io/bnb"
-        rps_limit: 5
-        max_block_range: 10
-    log_rpcs:
-      - name: "bsc-blockrazor"
-        url: "https://bsc.blockrazor.xyz"
-        rps_limit: 5
-        max_block_range: 10
-      - name: "bsc-1rpc"
-        url: "https://1rpc.io/bnb"
-        rps_limit: 4
-        max_block_range: 10
-    wide_log_rpcs:
-      - name: "bsc-publicnode"
-        url: "https://bsc-rpc.publicnode.com"
-        rps_limit: 3
-        max_block_range: 500
+    - "0x1111111111111111111111111111111111111111"
+    - "0x2222222222222222222222222222222222222222"
+
+# 可选：收款成功回调地址（不填的话可在下单时动态传，或只用 Telegram 通知）
+notify_url: "https://your-site.com/api/pay/webhook"
+
+# 可选：防交易所提币扣手续费容差（留空为精确匹配；写 "0.05" 则 [应付-0.05, 应付+0.05) 自动核销）
+# tolerance: "0.05"
+
+# 可选：Telegram 到账通知 & 管理 Bot（只填这两行就行；多个管理员 ID 用逗号隔开）
+tg_token: ""
+tg_chat_id: ""
+
+# 可选：多账号防 429 加速（不填也能用内置免费节点；有免费 Key 直接往列表加，自动轮转熔断）
+trongrid_keys: []
+#  - "your-trongrid-account-1-key"
+#  - "your-trongrid-account-2-key"
+# rpcs:
+#   bsc:
+#     - "https://bsc-mainnet.nodereal.io/v1/your-key"
+
+# ===== 可选：多平台接入（只接一个站点完全不用写下面！） =====
+# apps:
+#   eastflow:
+#     secret: "eastflow-secret"
+#     notify_url: "http://127.0.0.1:8095/api/v1/webhooks/bepusdt"
+#     tolerance: "0.05"
+#     brand: "EastFlow 收银台"
+#     # 不写 wallets 默认共享上面的全局 wallets；想单独隔离收款地址才写下面：
+#     # wallets:
+#     #   bsc: ["0xOnlyForEastFlow..."]
+#   shop_b:
+#     secret: "shop-b-secret"
+#     notify_url: "https://shop-b.com/webhook"
