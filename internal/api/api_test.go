@@ -153,6 +153,9 @@ func TestEndToEndAPIWhiteLabelCheckoutBEpusdtAndTGBot(t *testing.T) {
 	if out := bot.DispatchCommand(ctx, "/rpc"); !strings.Contains(out, "BSC") || !strings.Contains(out, "TRON") {
 		t.Fatalf("TG /rpc 输出异常: %s", out)
 	}
+	if out := bot.DispatchCommand(ctx, "/help"); !strings.Contains(out, "/verify") {
+		t.Fatalf("TG /help 缺少 /verify 指令说明: %s", out)
+	}
 	if out := bot.DispatchCommand(ctx, "/pay eastflow bsc USDT 5"); !strings.Contains(out, "收款单已创建") {
 		t.Fatalf("TG /pay 输出异常: %s", out)
 	}

@@ -375,7 +375,8 @@ func (b *Bot) DispatchCommand(ctx context.Context, rawText string) string {
 			"• <code>/addr enable &lt;id&gt;</code> / <code>/addr disable &lt;id&gt;</code> — 平滑启停地址\n" +
 			"• <code>/rpc</code> — 查看各链三层 RPC 账号池健康度与 429 统计\n" +
 			"• <code>/order &lt;order_id&gt;</code> — 查询订单详情\n" +
-			"• <code>/confirm &lt;order_id&gt;</code> — 人工确认补单\n" +
+			"• <code>/verify &lt;order_id&gt; &lt;tx_hash&gt;</code> — 填入 TxHash 查链上回执核销\n" +
+			"• <code>/confirm &lt;order_id&gt;</code> — 人工强制补单\n" +
 			"• <code>/pay &lt;app_id&gt; &lt;chain&gt; &lt;token&gt; &lt;amount&gt;</code> — 快捷创建收款单"
 
 	case "/apps":
@@ -446,6 +447,20 @@ func (b *Bot) DispatchCommand(ctx context.Context, rawText string) string {
 			model.FormatAmountMicro(ord.ExpectedAmountMicro), model.FormatAmountMicro(ord.PaidAmountMicro),
 			escapeHTML(ord.ReceiveAddress), escapeHTML(ord.TxHash),
 		)
+
+	case "/verify":
+		if len(fields) < 3 {
+			return "用法：<code>/verify &lt;order_id&gt; &lt;tx_hash&gt;</code>"
+		}
+		ord, res, err := b.orderSvc.VerifyTxForOrder(ctx, fields[1], fields[2])
+		if err != nil {
+			return "核销异常: " + escapeHTML(err.Error())
+		}
+		if !res.Verified {
+			return fmt.Sprintf("❌ 链上核验未通过（<code>%s</code>）：%s", escapeHTML(res.ErrorCode), escapeHTML(res.ErrorMsg))
+		}
+		return fmt.Sprintf("✅ 链上回执核验通过！订单 <code>%s</code> 当前状态：<b>%s</b>（实收 %s %s）",
+			escapeHTML(ord.OrderID), escapeHTML(ord.Status), model.FormatAmountMicro(ord.PaidAmountMicro), ord.Token)
 
 	case "/confirm":
 		if len(fields) < 2 {
