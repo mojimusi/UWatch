@@ -18,7 +18,8 @@ UWatch 的配置哲学是 **“零废话、能省全省”**：内置了 5 条�
 | `tg_chat_id` | `""` | 管理员与通知目标 Chat ID（多个用逗号隔开，如 `"123456,789012"`） |
 | `trongrid_keys` | `[]` | **多账号 TRON Key 列表**（如 `["key1", "key2"]`），底层自动轮转 + 429 熔断切换 |
 | `rpcs` | `{}` | 可选给任意链追加私有 RPC（如 `{ bsc: ["https://bsc-mainnet.nodereal.io/v1/xxx"] }`），自动做大跨度与兜底池 |
-| `tolerance` | `""` | 可选防扣手续费容差（留空精确匹配；写 `"0.05"` 则 `[应付-0.05, 应付+0.05)` 自动核销） |
+| `tolerance` | `""` | **差不多金额自动算成功容差**：留空为严格精确匹配；写 `"0.05"` 则实收在 **`[应付-0.05, 应付+0.05)`** 内直接算支付成功（并发同价自动按 `0.1` 错开不串单） |
+| `accept_overpaid` | `false` | **多付自动放行**：设为 `true` 时，用户多付超出容差也直接算支付成功；默认 `false` 标为 `overpaid` 并推 TG 按钮人工点确认 |
 | `ttl` | `900` | 订单待支付超时秒数（默认 15 分钟） |
 | `checkout` | `true` | 是否启用 `/pay/{order_id}` 托管收银台（纯 API 可设为 `false`） |
 | `checkout_dir` | `""` | 可选外部目录含 `checkout.html` 覆盖内置收银台 |
@@ -89,6 +90,8 @@ Docker / Railway / Fly.io 一键部署最省事，支持以下环境变量（优
 | `UWATCH_ADMIN_TOKEN` | 可选独立管理密钥 |
 | `UWATCH_DB_PATH` | SQLite 文件路径 |
 | `UWATCH_NOTIFY_URL` | 默认回调地址 |
+| `UWATCH_TOLERANCE` | 金额容差（如 `0.05`） |
+| `UWATCH_ACCEPT_OVERPAID` | 设为 `true` / `1` 开启多付自动算成功 |
 | `UWATCH_TRON_WALLETS` | TRON 多地址（逗号分隔：`T1,T2,T3`） |
 | `UWATCH_BSC_WALLETS` | BSC 多地址（逗号分隔：`0x1,0x2`） |
 | `UWATCH_ARBITRUM_WALLETS` | Arbitrum 多地址（逗号分隔） |

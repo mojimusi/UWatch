@@ -14,6 +14,8 @@ func TestSimpleConfigSingleAndMultiPlatform(t *testing.T) {
 listen: ":8088"
 secret: "my-one-secret"
 notify_url: "https://shop.test/cb"
+tolerance: "0.05"
+accept_overpaid: true
 tg_token: "123:ABC"
 tg_chat_id: "10001,10002"
 trongrid_keys:
@@ -39,6 +41,9 @@ wallets:
 	}
 	if cfg.Server.AdminToken != "my-one-secret" {
 		t.Fatalf("未自动复用 secret 作为 admin_token")
+	}
+	if !cfg.Order.AutoAcceptOverpaid || cfg.Apps[0].MatchMode != model.MatchModeTolerance || cfg.Apps[0].ToleranceUSD != "0.05" {
+		t.Fatalf("金额容差与多付放行配置未正确生效: order=%+v app=%+v", cfg.Order, cfg.Apps[0])
 	}
 	if !cfg.Telegram.Enabled || len(cfg.Telegram.AdminChatIDs) != 2 || cfg.Telegram.DefaultNotifyChatID != "10001" {
 		t.Fatalf("TG 极简展开异常: %+v", cfg.Telegram)

@@ -16,8 +16,12 @@ wallets:
 # 可选：收款成功回调地址（不填的话可在下单时动态传，或只用 Telegram 通知）
 notify_url: "https://your-site.com/api/pay/webhook"
 
-# 可选：防交易所提币扣手续费容差（留空为精确匹配；写 "0.05" 则 [应付-0.05, 应付+0.05) 自动核销）
-# tolerance: "0.05"
+# 金额匹配规则（强烈建议按需配置）：
+# - 不写 tolerance：严格精确匹配（必须一分不差）
+# - 写 tolerance: "0.05"：差不多金额自动算成功，实收在 [应付-0.05, 应付+0.05) 内直接回调发货（并发同价自动按 0.1 错开不串单）
+# - 写 accept_overpaid: true：用户多付超出容差也直接算支付成功（默认 false，会推 TG 按钮人工点确认）
+tolerance: "0.05"
+accept_overpaid: false
 
 # 可选：Telegram 到账通知 & 管理 Bot（只填这两行就行；多个管理员 ID 用逗号隔开）
 tg_token: ""

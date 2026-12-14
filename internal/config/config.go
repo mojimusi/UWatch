@@ -23,9 +23,10 @@ type SimpleConfig struct {
 	DBPath      string              `yaml:"db_path"`       // 默认 "./data/uwatch.db"
 	NotifyURL   string              `yaml:"notify_url"`    // 可选：单站默认 Webhook 回调地址
 	RedirectURL string              `yaml:"redirect_url"`  // 可选：支付成功跳转地址
-	TTL         int64               `yaml:"ttl"`           // 可选：订单超时秒数，默认 900（15 分钟）
-	Tolerance   string              `yaml:"tolerance"`     // 可选：防扣手续费容差如 "0.05"，留空为精确匹配
-	Checkout    *bool               `yaml:"checkout"`      // 可选：是否开启内置收银台，默认 true
+	TTL            int64               `yaml:"ttl"`             // 可选：订单超时秒数，默认 900（15 分钟）
+	Tolerance      string              `yaml:"tolerance"`       // 可选：差不多金额容差如 "0.05"（[应付-0.05, 应付+0.05) 自动算成功），留空为精确匹配
+	AcceptOverpaid bool                `yaml:"accept_overpaid"` // 可选：多付超出容差时是否直接算支付成功（默认 false，推 TG 人工点确认）
+	Checkout       *bool               `yaml:"checkout"`        // 可选：是否开启内置收银台，默认 true
 	CheckoutDir string              `yaml:"checkout_dir"`  // 可选：外部目录含 checkout.html 覆盖内置模板
 	Brand       string              `yaml:"brand"`         // 可选：收银台名称，默认 "UWatch Pay"
 	Theme       string              `yaml:"theme"`         // 可选：light / dark / auto
@@ -407,6 +408,7 @@ func BuildFromSimple(s *SimpleConfig) (*Config, error) {
 	if s.TTL > 0 {
 		cfg.Order.TTLSeconds = s.TTL
 	}
+	cfg.Order.AutoAcceptOverpaid = s.AcceptOverpaid
 	if s.Checkout != nil {
 		cfg.Checkout.Enabled = *s.Checkout
 	}
@@ -643,6 +645,12 @@ func applyEnvToSimple(s *SimpleConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("UWATCH_NOTIFY_URL")); v != "" {
 		s.NotifyURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("UWATCH_TOLERANCE")); v != "" {
+		s.Tolerance = v
+	}
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("UWATCH_ACCEPT_OVERPAID"))); v == "1" || v == "true" || v == "yes" {
+		s.AcceptOverpaid = true
 	}
 	if v := strings.TrimSpace(os.Getenv("UWATCH_TG_TOKEN")); v != "" {
 		s.TGToken = v
