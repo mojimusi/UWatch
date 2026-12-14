@@ -1,0 +1,12 @@
+services:
+  uwatch:
+    build: .
+    container_name: uwatch
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai

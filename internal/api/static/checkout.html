@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="{{.Theme}}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{.BrandName}} - {{.Token}} 收银台</title>
+  <style>
+    :root {
+      --accent: {{.AccentHex}};
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --box: #f8fafc;
+    }
+    @media (prefers-color-scheme: dark) {
+      html[data-theme="auto"] {
+        --bg: #0b1120;
+        --card: #111827;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1f2937;
+        --box: #0f172a;
+      }
+    }
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --card: #111827;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #1f2937;
+      --box: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+    .brand-left img { height: 28px; width: 28px; border-radius: 8px; object-fit: cover; }
+    .badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: var(--accent);
+    }
+    .amount-box {
+      text-align: center;
+      padding: 16px;
+      background: var(--box);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 16px;
+    }
+    .amount-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .amount-val {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .amount-val small { font-size: 14px; font-weight: 700; color: var(--accent); }
+    .timer { margin-top: 6px; font-size: 13px; color: var(--muted); }
+    .qr-wrap {
+      display: flex;
+      justify-content: center;
+      margin: 16px 0;
+    }
+    .qr-wrap img {
+      width: 196px;
+      height: 196px;
+      border-radius: 12px;
+      background: #fff;
+      padding: 10px;
+      border: 1px solid var(--border);
+    }
+    .field {
+      background: var(--box);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .field-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .field-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      word-break: break-all;
+      line-height: 1.4;
+    }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--accent);
+      padding: 2px 6px;
+      font-size: 12px;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status-bar {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin: 12px 0;
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      color: var(--accent);
+    }
+    .status-bar.warn { background: rgba(245, 158, 11, 0.14); color: #d97706; }
+    .status-bar.err { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
+    .tx-row { display: flex; gap: 8px; margin-top: 8px; }
+    .tx-row input {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      background: var(--card);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+    .meta {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="brand-left">
+        {{if .LogoURL}}<img src="{{.LogoURL}}" alt="logo" />{{end}}
+        <span>{{.BrandName}}</span>
+      </div>
+      <span class="badge">{{.ChainName}}</span>
+    </div>
+
+    <div class="amount-box">
+      <div class="amount-label">请严格按以下金额转账（点击金额复制）</div>
+      <div class="amount-val" onclick="copyText('{{.ExpectedAmount}}', '金额已复制')">
+        <span>{{.ExpectedAmount}}</span>
+        <small>{{.Token}}</small>
+      </div>
+      <div class="timer" id="countdown">计算剩余时间中...</div>
+    </div>
+
+    <div class="qr-wrap">
+      <img src="{{.QRURL}}" alt="收款二维码" />
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>收款地址（仅支持 {{.ChainName}} {{.Token}}）</span>
+        <button class="btn btn-ghost" onclick="copyText('{{.ReceiveAddress}}', '地址已复制')">复制地址</button>
+      </div>
+      <div class="field-val">{{.ReceiveAddress}}</div>
+    </div>
+
+    <div class="status-bar" id="statusBar">等待链上自动确认中...</div>
+
+    <div class="field">
+      <div class="field-label"><span>已转账但想立即核销？粘贴交易哈希 (TxHash) 秒级确认</span></div>
+      <div class="tx-row">
+        <input id="txInput" placeholder="粘贴 TxHash..." autocomplete="off" />
+        <button class="btn" id="verifyBtn" onclick="verifyTx()">秒核销</button>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span>订单：{{.MerchantID}}</span>
+      <span>Powered by UWatch</span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const expiresAt = {{.ExpiresAt}};
+    const statusURL = "{{.StatusURL}}";
+    const verifyURL = "{{.VerifyTxURL}}";
+    const redirectURL = "{{.RedirectURL}}";
+    let stopped = false;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function copyText(text, msg) {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => showToast(msg));
+      }
+    }
+
+    function updateCountdown() {
+      const left = expiresAt - Math.floor(Date.now() / 1000);
+      const el = document.getElementById("countdown");
+      if (stopped) return;
+      if (left <= 0) {
+        el.textContent = "支付窗口已超时，请勿继续转账";
+        return;
+      }
+      const m = String(Math.floor(left / 60)).padStart(2, "0");
+      const s = String(left % 60).padStart(2, "0");
+      el.textContent = "剩余支付时间 " + m + ":" + s;
+    }
+
+    function renderStatus(order) {
+      const bar = document.getElementById("statusBar");
+      bar.className = "status-bar";
+      switch (order.status) {
+        case "paid":
+          stopped = true;
+          bar.textContent = "支付成功！正在跳转...";
+          if (redirectURL) {
+            setTimeout(() => { window.location.href = redirectURL; }, 1500);
+          }
+          break;
+        case "confirming":
+          bar.textContent = "已捕获链上转账，等待区块确认 (" + order.confirmations + "/" + order.required_confirmations + ")...";
+          break;
+        case "expired":
+          stopped = true;
+          bar.classList.add("err");
+          bar.textContent = "订单已超时关闭，请重新发起下单";
+          break;
+        case "cancelled":
+          stopped = true;
+          bar.classList.add("err");
+          bar.textContent = "订单已取消";
+          break;
+        case "underpaid":
+        case "overpaid":
+        case "late_paid":
+          stopped = true;
+          bar.classList.add("warn");
+          bar.textContent = "已收到转账（状态: " + order.status + "），已通知客服/管理员核验放行";
+          break;
+        default:
+          bar.textContent = "等待链上自动确认中...";
+      }
+    }
+
+    async function pollStatus() {
+      if (stopped) return;
+      try {
+        const resp = await fetch(statusURL, { cache: "no-store" });
+        const data = await resp.json();
+        if (data && data.order) renderStatus(data.order);
+      } catch (_) {}
+    }
+
+    async function verifyTx() {
+      const input = document.getElementById("txInput");
+      const btn = document.getElementById("verifyBtn");
+      const hash = (input.value || "").trim();
+      if (!hash) {
+        showToast("请先粘贴交易哈希");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const resp = await fetch(verifyURL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tx_hash: hash })
+        });
+        const data = await resp.json();
+        if (data.order) renderStatus(data.order);
+        if (data.verified) {
+          showToast("链上校验通过！");
+        } else {
+          showToast(data.message || "暂未核验通过，请稍后重试");
+        }
+      } catch (err) {
+        showToast("网络请求失败，请重试");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    updateCountdown();
+    setInterval(updateCountdown, 1000);
+    pollStatus();
+    setInterval(pollStatus, 4000);
+  </script>
+</body>
+</html>
