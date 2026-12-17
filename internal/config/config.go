@@ -24,6 +24,7 @@ type SimpleConfig struct {
 	NotifyURL   string              `yaml:"notify_url"`    // 可选：单站默认 Webhook 回调地址
 	RedirectURL string              `yaml:"redirect_url"`  // 可选：支付成功跳转地址
 	TTL            int64               `yaml:"ttl"`             // 可选：订单超时秒数，默认 900（15 分钟）
+	CNYRate        string              `yaml:"cny_rate"`        // 可选：USDT/CNY 固定汇率（如 "6.8"）；留空则自动拉取实时汇率并缓存 10 分钟
 	Tolerance      string              `yaml:"tolerance"`       // 可选：差不多金额容差如 "0.05"（[应付-0.05, 应付+0.05) 自动算成功），留空为精确匹配
 	AcceptOverpaid bool                `yaml:"accept_overpaid"` // 可选：多付超出容差时是否直接算支付成功（默认 false，推 TG 人工点确认）
 	Checkout       *bool               `yaml:"checkout"`        // 可选：是否开启内置收银台，默认 true
@@ -93,6 +94,7 @@ type OrderDefaultsConfig struct {
 	ClockSkewSeconds        int64
 	LargeAmountThresholdUSD string
 	AutoAcceptOverpaid      bool
+	CNYRate                 float64 // >0 表示固定 USDT/CNY 汇率，0 表示自动三源实时拉取并缓存 10 分钟
 }
 
 type CheckoutConfig struct {
@@ -408,6 +410,13 @@ func BuildFromSimple(s *SimpleConfig) (*Config, error) {
 	if s.TTL > 0 {
 		cfg.Order.TTLSeconds = s.TTL
 	}
+	if strings.TrimSpace(s.CNYRate) != "" {
+		r, err := strconv.ParseFloat(strings.TrimSpace(s.CNYRate), 64)
+		if err != nil || r <= 0 {
+			return nil, fmt.Errorf("cny_rate 配置非法（须为正数，如 6.8）: %s", s.CNYRate)
+		}
+		cfg.Order.CNYRate = r
+	}
 	cfg.Order.AutoAcceptOverpaid = s.AcceptOverpaid
 	if s.Checkout != nil {
 		cfg.Checkout.Enabled = *s.Checkout
@@ -648,6 +657,9 @@ func applyEnvToSimple(s *SimpleConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("UWATCH_TOLERANCE")); v != "" {
 		s.Tolerance = v
+	}
+	if v := strings.TrimSpace(os.Getenv("UWATCH_CNY_RATE")); v != "" {
+		s.CNYRate = v
 	}
 	if v := strings.ToLower(strings.TrimSpace(os.Getenv("UWATCH_ACCEPT_OVERPAID"))); v == "1" || v == "true" || v == "yes" {
 		s.AcceptOverpaid = true

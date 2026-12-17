@@ -52,6 +52,9 @@ notify_url: "https://your-site.com/api/pay/webhook"
 tolerance: "0.05"        # 实收在 [应付-0.05, 应付+0.05) 内直接算支付成功；留空则严格精确匹配
 accept_overpaid: false   # 改为 true 则用户多付也直接算成功；默认 false 会推 TG 人工确认
 
+# 可选：CNY/USDT 汇率（传 USD/USDT 时 1:1 不拉汇率；传 CNY 时默认自动拉实时汇率并缓存 10 分钟）
+# cny_rate: "6.8"        # 想固定汇率才填，留空自动实时拉取（CoinGecko -> OpenER-API -> OKX 三源容灾）
+
 # 可选：Telegram 到账通知 & 管理 Bot（只填这两行！）
 tg_token: ""
 tg_chat_id: ""
@@ -99,6 +102,21 @@ apps:
 2. **自画前端公开接口（带 CORS，无需密钥）**：调用下单 JSON 返回的 `verify_tx_url`（`POST /api/v1/public/orders/{id}/verify-tx?token=...`，Body：`{"tx_hash": "..."}`）。
 3. **商户后端签名接口**：`POST /api/v1/orders/{id}/verify-tx`（Body：`{"tx_hash": "..."}`）。
 4. **Telegram 管理员指令**：直接向 Bot 发 `/verify <order_id> <tx_hash>`，先去链上验真伪再核销。
+
+---
+
+## 汇率支持（CNY / USD / USDT）
+
+UWatch 同时原生支持 **纯 U 计价** 与 **人民币（CNY）自动折算 USDT**（现代 v1 API 与 BEpusdt / `dujiao-next` 兼容接口全支持）：
+
+| 下单传的 `fiat` | 计价与换算行为 | 适用场景 |
+| :--- | :--- | :--- |
+| **`USD` / `USDT` / `USDC` / 留空（默认）** | **1:1 直接按 U 计价**（0 外网请求） | 本身就是美元/U 标价的海外站、工具站、API 站 |
+| **`CNY`（或 `RMB`）** | 自动按 **USDT/CNY 实时汇率** 折算为 2 位小数 USDT（例如 `107.66 CNY ÷ 6.70 = 16.07 USDT`），链上按 `16.07 USDT` 监听，回调时原样回填 `amount: 107.66` 与 `actual_amount: 16.07` | 人民币标价的独角数卡（`dujiao-next`）、发卡站、国内 SaaS 无缝替换 BEpusdt |
+
+**免费实时汇率来源与防故障机制**（零配置开箱生效）：
+- 按优先级自动拉取免 Key 公开数据源：**CoinGecko** $\rightarrow$ **OpenER-API** $\rightarrow$ **OKX C2C**，命中即**内存缓存 10 分钟**（没单不拉、绝不 429）；三源同时异常时自动沿用上次缓存汇率，下单永不中断。
+- 如希望固定汇率（0 外网请求），只需在 `config.yaml` 加一行 `cny_rate: "6.8"`（或环境变量 `UWATCH_CNY_RATE=6.8`）。
 
 ---
 

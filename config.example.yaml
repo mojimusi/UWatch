@@ -16,6 +16,13 @@ wallets:
 # 可选：收款成功回调地址（不填的话可在下单时动态传，或只用 Telegram 通知）
 notify_url: "https://your-site.com/api/pay/webhook"
 
+# 汇率支持（CNY / USD / USDT）：
+# - 传 USD / USDT（默认）：1:1 直接按 U 计价，0 外网请求
+# - 传 CNY（如独角数卡 / dujiao-next 人民币商品标价）：自动实时拉取 USDT/CNY 汇率（CoinGecko -> OpenER-API -> OKX C2C 三源容灾，10 分钟缓存），
+#   折算成 2 位小数 USDT 监听，回调时原样回填人民币金额与实收 USDT
+# - 若想固定汇率（不拉外网），取消下方注释填固定值即可：
+# cny_rate: "6.8"
+
 # 金额匹配规则（强烈建议按需配置）：
 # - 不写 tolerance：严格精确匹配（必须一分不差）
 # - 写 tolerance: "0.05"：差不多金额自动算成功，实收在 [应付-0.05, 应付+0.05) 内直接回调发货（并发同价自动按 0.1 错开不串单）

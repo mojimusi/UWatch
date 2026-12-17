@@ -159,4 +159,108 @@ func TestEndToEndAPIWhiteLabelCheckoutBEpusdtAndTGBot(t *testing.T) {
 	if out := bot.DispatchCommand(ctx, "/pay eastflow bsc USDT 5"); !strings.Contains(out, "收款单已创建") {
 		t.Fatalf("TG /pay 输出异常: %s", out)
 	}
+
+	// 7. 严格模拟 dujiao-next v1.6.1 真实下单 + CNY->USDT 折算 + 回调验签闭环（107.66 CNY / 6.7 = 16.07 USDT）
+	var callbackReceived bool
+	const djToken = "ef-bep-token"
+	djCallbackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var cb struct {
+			TradeID            string  `json:"trade_id"`
+			OrderID            string  `json:"order_id"`
+			Amount             float64 `json:"amount"`
+			ActualAmount       float64 `json:"actual_amount"`
+			Token              string  `json:"token"`
+			BlockTransactionID string  `json:"block_transaction_id"`
+			Signature          string  `json:"signature"`
+			Status             int     `json:"status"`
+		}
+		if err := json.Unmarshal(raw, &cb); err != nil {
+			t.Errorf("dujiao-next 回调 JSON 解析失败: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		// 100% 复现 dujiao-next v1.6.1 bepusdt.go:357-373 验签逻辑
+		params := map[string]any{
+			"trade_id":             cb.TradeID,
+			"order_id":             cb.OrderID,
+			"amount":               cb.Amount,
+			"actual_amount":        cb.ActualAmount,
+			"token":                cb.Token,
+			"block_transaction_id": cb.BlockTransactionID,
+			"status":               cb.Status,
+		}
+		if cb.Status != 2 || cb.Amount != 107.66 || cb.ActualAmount != 16.07 {
+			t.Errorf("回调金额或状态不符: %+v", cb)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if service.SignBEpusdt(params, djToken) != strings.ToLower(cb.Signature) {
+			t.Errorf("dujiao-next VerifyCallback MD5 签名校验失败: got=%s", cb.Signature)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		callbackReceived = true
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer djCallbackSrv.Close()
+
+	// 注入固定 6.70 汇率测试 CNY 折算（107.66 / 6.70 = 16.07）
+	orderSvc.SetFXRateProvider(service.NewFXRateProvider(6.70, nil))
+	whWorker := service.NewWebhookWorker(st, djCallbackSrv.Client(), nil, nil)
+
+	djPayload := map[string]any{
+		"order_id":     "DJP20261217151707084458",
+		"amount":       107.66,
+		"fiat":         "CNY",
+		"trade_type":   "usdt.bep20",
+		"notify_url":   djCallbackSrv.URL,
+		"redirect_url": "https://aikeys.fun/pay",
+	}
+	djPayload["signature"] = service.SignBEpusdt(djPayload, djToken)
+	djRaw, _ := json.Marshal(djPayload)
+	djResp, err := http.Post(ts.URL+"/api/v1/order/create-transaction", "application/json", bytes.NewReader(djRaw))
+	if err != nil || djResp.StatusCode != http.StatusOK {
+		t.Fatalf("dujiao-next CNY 下单失败: err=%v", err)
+	}
+	// 严格使用 dujiao-next v1.6.1 bepusdt.go:234-247 的真实结构体（Amount & ActualAmount 必须为 string！）
+	var djCreateResp struct {
+		StatusCode int    `json:"status_code"`
+		Message    string `json:"message"`
+		Data       struct {
+			Fiat           string `json:"fiat"`
+			TradeID        string `json:"trade_id"`
+			OrderID        string `json:"order_id"`
+			Amount         string `json:"amount"`
+			ActualAmount   string `json:"actual_amount"`
+			Token          string `json:"token"`
+			ExpirationTime int    `json:"expiration_time"`
+			PaymentURL     string `json:"payment_url"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(djResp.Body).Decode(&djCreateResp); err != nil {
+		t.Fatalf("dujiao-next 真实结构体反序列化失败（string 类型不兼容）: %v", err)
+	}
+	djResp.Body.Close()
+
+	if djCreateResp.StatusCode != 200 || djCreateResp.Data.Fiat != "CNY" ||
+		djCreateResp.Data.Amount != "107.66" || djCreateResp.Data.ActualAmount != "16.07" {
+		t.Fatalf("dujiao-next 下单响应不符: %+v", djCreateResp)
+	}
+
+	// 模拟链上收到 16.07 USDT 触发回调并验证 dujiao-next 验签通过
+	err = orderSvc.HandleObservedTransfers(ctx, "bsc", 9000, []chain.ObservedTransfer{{
+		Chain: "bsc", Token: "USDT", ContractHex: cfg.Chains["bsc"].Tokens["USDT"].ContractHex,
+		TxHash: "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+		LogIndex: 0, BlockNumber: 8995, BlockTimestamp: time.Now().Unix(),
+		ToHex: "0x1111111111111111111111111111111111111111", AmountMicro: 16_070_000, Confirmations: 10,
+	}})
+	if err != nil {
+		t.Fatalf("处理链上到账失败: %v", err)
+	}
+	whWorker.ProcessDue(ctx)
+	if !callbackReceived {
+		t.Fatalf("dujiao-next 回调未成功投递或验签未通过")
+	}
 }

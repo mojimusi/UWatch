@@ -24,6 +24,8 @@ func (s *Server) formatOrderResponse(o *model.Order, includePublicURLs bool) map
 		"merchant_order_id":      o.MerchantOrderID,
 		"chain":                  o.Chain,
 		"token":                  o.Token,
+		"fiat":                   o.Fiat,
+		"fiat_amount":            model.FormatAmountMicro(o.FiatAmountMicro),
 		"receive_address":        o.ReceiveAddress,
 		"base_amount":            model.FormatAmountMicro(o.BaseAmountMicro),
 		"expected_amount":        model.FormatAmountMicro(o.ExpectedAmountMicro),
@@ -78,6 +80,7 @@ func (s *Server) handleV1Orders(w http.ResponseWriter, r *http.Request) {
 		MerchantOrderID string `json:"merchant_order_id"`
 		Chain           string `json:"chain"`
 		Token           string `json:"token"`
+		Fiat            string `json:"fiat"` // 可选：USD / USDT / CNY（默认 USD）
 		Amount          string `json:"amount"`
 		NotifyURL       string `json:"notify_url"`
 		RedirectURL     string `json:"redirect_url"`
@@ -97,6 +100,7 @@ func (s *Server) handleV1Orders(w http.ResponseWriter, r *http.Request) {
 		MerchantOrderID: req.MerchantOrderID,
 		Chain:           req.Chain,
 		Token:           req.Token,
+		Fiat:            req.Fiat,
 		AmountStr:       req.Amount,
 		NotifyURL:       req.NotifyURL,
 		RedirectURL:     req.RedirectURL,

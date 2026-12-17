@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type OrderService struct {
 	cfg           *config.Config
 	store         *store.Store
 	chainMgr      *chain.Manager
+	fx            *FXRateProvider
 	notifier      EventNotifier
 	onWebhookWake func()
 	logger        *slog.Logger
@@ -39,7 +41,15 @@ func NewOrderService(cfg *config.Config, st *store.Store, logger *slog.Logger) *
 	return &OrderService{
 		cfg:    cfg,
 		store:  st,
+		fx:     NewFXRateProvider(cfg.Order.CNYRate, nil),
 		logger: logger,
+	}
+}
+
+// SetFXRateProvider 注入自定义汇率提供器（供测试或自定义数据源使用）。
+func (s *OrderService) SetFXRateProvider(fx *FXRateProvider) {
+	if fx != nil {
+		s.fx = fx
 	}
 }
 
@@ -64,6 +74,8 @@ type CreateOrderRequest struct {
 	MerchantOrderID string
 	Chain           string
 	Token           string
+	Fiat            string  // 可选：USD / USDT / CNY（默认 USD）
+	ExplicitRate    float64 // 可选：外部显式指定的汇率
 	AmountStr       string
 	NotifyURL       string
 	RedirectURL     string
@@ -72,19 +84,23 @@ type CreateOrderRequest struct {
 	WalletGroupID   string
 }
 
-// CreateOrder 验证链与白名单代币并分配防撞单地址槽位。
+// CreateOrder 验证链与白名单代币、按需进行 CNY→USDT 折算，并分配防撞单地址槽位。
 func (s *OrderService) CreateOrder(ctx context.Context, req CreateOrderRequest) (*model.Order, bool, error) {
 	chCfg, tok, ok := s.cfg.FindToken(req.Chain, req.Token)
 	if !ok {
 		return nil, false, fmt.Errorf("不支持或未启用的链/代币组合: %s/%s", req.Chain, req.Token)
 	}
-	amtMicro, err := model.ParseAmountMicro(req.AmountStr)
+	fiatMicro, err := model.ParseAmountMicro(req.AmountStr)
+	if err != nil {
+		return nil, false, err
+	}
+	cryptoMicro, normFiat, _, err := s.fx.ConvertFiatToCryptoMicro(ctx, req.Fiat, fiatMicro, req.ExplicitRate)
 	if err != nil {
 		return nil, false, err
 	}
 
 	reqConfs := chCfg.RequiredConfs
-	if threshold, err := s.cfg.LargeAmountThresholdMicro(); err == nil && amtMicro >= threshold {
+	if threshold, err := s.cfg.LargeAmountThresholdMicro(); err == nil && cryptoMicro >= threshold {
 		reqConfs = chCfg.LargeAmountConfs
 	}
 	ttl := req.TTLSeconds
@@ -97,7 +113,9 @@ func (s *OrderService) CreateOrder(ctx context.Context, req CreateOrderRequest) 
 		MerchantOrderID: req.MerchantOrderID,
 		Chain:           strings.ToLower(strings.TrimSpace(req.Chain)),
 		Token:           tok.Symbol,
-		BaseAmountMicro: amtMicro,
+		Fiat:            normFiat,
+		FiatAmountMicro: fiatMicro,
+		BaseAmountMicro: cryptoMicro,
 		NotifyURL:       req.NotifyURL,
 		RedirectURL:     req.RedirectURL,
 		WebhookProtocol: req.WebhookProtocol,
@@ -524,11 +542,18 @@ func buildWebhookPayload(ord *model.Order, app *model.App) (string, error) {
 		if app != nil {
 			token = app.BEpusdtToken
 		}
+		fiatMicro := ord.FiatAmountMicro
+		if fiatMicro <= 0 {
+			fiatMicro = ord.BaseAmountMicro
+		}
+		// 对齐 dujiao-next v1.6.1 VerifyCallback：amount 为原始法币金额，actual_amount 为实收稳定币金额，均按 float64 参与 MD5 签名
+		amountFloat, _ := strconv.ParseFloat(model.FormatAmountMicro(fiatMicro), 64)
+		actualFloat, _ := strconv.ParseFloat(model.FormatAmountMicro(ord.PaidAmountMicro), 64)
 		payload := map[string]any{
 			"trade_id":             ord.OrderID,
 			"order_id":             ord.MerchantOrderID,
-			"amount":               model.FormatAmountMicro(ord.BaseAmountMicro),
-			"actual_amount":        model.FormatAmountMicro(ord.PaidAmountMicro),
+			"amount":               amountFloat,
+			"actual_amount":        actualFloat,
 			"token":                ord.ReceiveAddress,
 			"block_transaction_id": ord.TxHash,
 			"status":               2, // BEpusdt 约定 2 = 支付成功
@@ -538,6 +563,14 @@ func buildWebhookPayload(ord *model.Order, app *model.App) (string, error) {
 		return string(raw), err
 	}
 
+	fiatMicro := ord.FiatAmountMicro
+	if fiatMicro <= 0 {
+		fiatMicro = ord.BaseAmountMicro
+	}
+	fiat := ord.Fiat
+	if fiat == "" {
+		fiat = "USD"
+	}
 	payload := map[string]any{
 		"event":             "order.paid",
 		"order_id":          ord.OrderID,
@@ -545,6 +578,8 @@ func buildWebhookPayload(ord *model.Order, app *model.App) (string, error) {
 		"merchant_order_id": ord.MerchantOrderID,
 		"chain":             ord.Chain,
 		"token":             ord.Token,
+		"fiat":              fiat,
+		"fiat_amount":       model.FormatAmountMicro(fiatMicro),
 		"receive_address":   ord.ReceiveAddress,
 		"base_amount":       model.FormatAmountMicro(ord.BaseAmountMicro),
 		"expected_amount":   model.FormatAmountMicro(ord.ExpectedAmountMicro),

@@ -131,6 +131,8 @@ func (s *Store) migrate(ctx context.Context) error {
 			token TEXT NOT NULL,
 			receive_address TEXT NOT NULL,
 			canonical_hex TEXT NOT NULL,
+			fiat TEXT NOT NULL DEFAULT 'USD',
+			fiat_amount_micro INTEGER NOT NULL DEFAULT 0,
 			base_amount_micro INTEGER NOT NULL,
 			expected_amount_micro INTEGER NOT NULL,
 			paid_amount_micro INTEGER NOT NULL DEFAULT 0,
@@ -205,6 +207,13 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("数据库迁移失败: %w\nSQL: %s", err, stmt)
 		}
+	}
+	// 兼容存量老版本数据库：按需幂等补齐 fiat / fiat_amount_micro 列
+	for _, alter := range []string{
+		`ALTER TABLE orders ADD COLUMN fiat TEXT NOT NULL DEFAULT 'USD';`,
+		`ALTER TABLE orders ADD COLUMN fiat_amount_micro INTEGER NOT NULL DEFAULT 0;`,
+	} {
+		_, _ = s.db.ExecContext(ctx, alter)
 	}
 	return nil
 }

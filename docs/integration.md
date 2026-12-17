@@ -31,11 +31,13 @@
   "merchant_order_id": "ORDER_1001",
   "chain": "tron",
   "token": "USDT",
+  "fiat": "USD",
   "amount": "19.9",
   "notify_url": "https://your-site.com/webhook",
   "redirect_url": "https://your-site.com/done"
 }
 ```
+> `fiat` 支持 `"USD"` / `"USDT"`（默认，1:1 按 U 收款）与 **`"CNY"`**（自动按 USDT/CNY 实时汇率或 `cny_rate` 折算成 2 位小数 USDT 监听，响应与回调同时返回 `fiat`、`fiat_amount` 与 `expected_amount`）。
 
 **下单返回（同时给齐无头前端与托管收银台全部链接）**：
 ```json
@@ -128,10 +130,11 @@ export function verifyWebhook(rawBody: Buffer, ts: string, sigHeader: string): b
 
 ---
 
-## 4. BEpusdt / Epusdt 无缝兼容（零代码迁移）
+## 4. BEpusdt / Epusdt / Dujiao-Next 无缝兼容（零代码迁移）
 
-默认开启 `/api/v1/order/create-transaction` 与 `/api/v1/order/cancel-transaction`：
+默认开启 `/api/v1/order/create-transaction` 与 `/api/v1/order/cancel-transaction`，已逐字段对齐 `v03413/BEpusdt` 与 **`dujiao-next v1.6.1`**：
 - 把原系统的网关 URL 改为 UWatch 地址、Token 填入对应 `secret` 即可直接切换。
+- 支持 `fiat: "CNY"` 自动实时折算 USDT（或 `cny_rate` 固定汇率）与 `fiat: "USD"` 1:1 计价；响应 `data.fiat`、`data.amount`、`data.actual_amount` 均为标准 `string`，回调原样回填法币 `amount` 与实收 `actual_amount`。
 - 支持 `trade_type`：`usdt.trc20` / `usdc.trc20` / `usdt.bep20` / `usdc.bep20` / `usdt.arbitrum` / `usdc.arbitrum` / `usdt.polygon` / `usdc.polygon` / `usdt.base` / `usdc.base`。
 
 ---

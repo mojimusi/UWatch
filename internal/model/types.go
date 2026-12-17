@@ -104,6 +104,8 @@ type Order struct {
 	Token               string `json:"token"`
 	ReceiveAddress      string `json:"receive_address"`
 	CanonicalHex        string `json:"canonical_hex"`
+	Fiat                string `json:"fiat"`              // 计价法币：USD / USDT / CNY（默认 USD）
+	FiatAmountMicro     int64  `json:"fiat_amount_micro"` // 原法币金额（micro 单位，纯 U 订单等于 BaseAmountMicro）
 	BaseAmountMicro     int64  `json:"base_amount_micro"`
 	ExpectedAmountMicro int64  `json:"expected_amount_micro"`
 	PaidAmountMicro     int64  `json:"paid_amount_micro"`

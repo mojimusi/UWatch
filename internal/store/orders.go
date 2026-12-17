@@ -26,6 +26,8 @@ type CreateOrderParams struct {
 	MerchantOrderID string
 	Chain           string
 	Token           string
+	Fiat            string
+	FiatAmountMicro int64
 	BaseAmountMicro int64
 	NotifyURL       string
 	RedirectURL     string
@@ -277,6 +279,15 @@ func (s *Store) AllocateAndCreateOrder(ctx context.Context, p CreateOrderParams)
 			reqConfs = 1
 		}
 
+		fiat := strings.ToUpper(strings.TrimSpace(p.Fiat))
+		if fiat == "" {
+			fiat = "USD"
+		}
+		fiatAmt := p.FiatAmountMicro
+		if fiatAmt <= 0 {
+			fiatAmt = p.BaseAmountMicro
+		}
+
 		ord := &model.Order{
 			OrderID:             generateID("ord_"),
 			AppID:               app.AppID,
@@ -285,6 +296,8 @@ func (s *Store) AllocateAndCreateOrder(ctx context.Context, p CreateOrderParams)
 			Token:               tokenSym,
 			ReceiveAddress:      chosenAddr.Address,
 			CanonicalHex:        chosenAddr.CanonicalHex,
+			Fiat:                fiat,
+			FiatAmountMicro:     fiatAmt,
 			BaseAmountMicro:     p.BaseAmountMicro,
 			ExpectedAmountMicro: chosenAmount,
 			Status:              model.OrderStatusPending,
@@ -302,14 +315,14 @@ func (s *Store) AllocateAndCreateOrder(ctx context.Context, p CreateOrderParams)
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO orders (
 				order_id, app_id, merchant_order_id, chain, token,
-				receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+				receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 				paid_amount_micro, status, status_token, notify_url, redirect_url,
 				webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 				expires_at, grace_until, paid_at, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, 0, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, 0, ?, ?)
 		`,
 			ord.OrderID, ord.AppID, ord.MerchantOrderID, ord.Chain, ord.Token,
-			ord.ReceiveAddress, ord.CanonicalHex, ord.BaseAmountMicro, ord.ExpectedAmountMicro,
+			ord.ReceiveAddress, ord.CanonicalHex, ord.Fiat, ord.FiatAmountMicro, ord.BaseAmountMicro, ord.ExpectedAmountMicro,
 			ord.Status, ord.StatusToken, ord.NotifyURL, ord.RedirectURL,
 			ord.WebhookProtocol, ord.RequiredConfs,
 			ord.ExpiresAt, ord.GraceUntil, ord.CreatedAt, ord.UpdatedAt,
@@ -385,7 +398,7 @@ func (s *Store) ListWatchableOrders(ctx context.Context, chain string, now int64
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -408,7 +421,7 @@ func (s *Store) ListWatchableOrders(ctx context.Context, chain string, now int64
 func (s *Store) GetOrder(ctx context.Context, orderID string) (*model.Order, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -421,7 +434,7 @@ func (s *Store) GetOrder(ctx context.Context, orderID string) (*model.Order, err
 func (s *Store) GetOrderByMerchant(ctx context.Context, appID, merchantOrderID string) (*model.Order, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -437,7 +450,7 @@ func (s *Store) ListRecentOrders(ctx context.Context, appID, status string, limi
 	}
 	query := `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -615,7 +628,7 @@ func listActiveSlotsForAddrTx(ctx context.Context, tx *sql.Tx, chain, token, can
 func getOrderTx(ctx context.Context, tx *sql.Tx, orderID string) (*model.Order, error) {
 	row := tx.QueryRowContext(ctx, `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -627,7 +640,7 @@ func getOrderTx(ctx context.Context, tx *sql.Tx, orderID string) (*model.Order, 
 func getOrderByMerchantTx(ctx context.Context, tx *sql.Tx, appID, merchantOrderID string) (*model.Order, error) {
 	row := tx.QueryRowContext(ctx, `
 		SELECT order_id, app_id, merchant_order_id, chain, token,
-		       receive_address, canonical_hex, base_amount_micro, expected_amount_micro,
+		       receive_address, canonical_hex, fiat, fiat_amount_micro, base_amount_micro, expected_amount_micro,
 		       paid_amount_micro, status, status_token, notify_url, redirect_url,
 		       webhook_protocol, tx_hash, log_index, confirmations, required_confirmations,
 		       expires_at, grace_until, paid_at, created_at, updated_at
@@ -640,7 +653,7 @@ func scanOrder(r rowScanner) (*model.Order, error) {
 	var o model.Order
 	err := r.Scan(
 		&o.OrderID, &o.AppID, &o.MerchantOrderID, &o.Chain, &o.Token,
-		&o.ReceiveAddress, &o.CanonicalHex, &o.BaseAmountMicro, &o.ExpectedAmountMicro,
+		&o.ReceiveAddress, &o.CanonicalHex, &o.Fiat, &o.FiatAmountMicro, &o.BaseAmountMicro, &o.ExpectedAmountMicro,
 		&o.PaidAmountMicro, &o.Status, &o.StatusToken, &o.NotifyURL, &o.RedirectURL,
 		&o.WebhookProtocol, &o.TxHash, &o.LogIndex, &o.Confirmations, &o.RequiredConfs,
 		&o.ExpiresAt, &o.GraceUntil, &o.PaidAt, &o.CreatedAt, &o.UpdatedAt,
@@ -650,6 +663,12 @@ func scanOrder(r rowScanner) (*model.Order, error) {
 			return nil, nil
 		}
 		return nil, err
+	}
+	if o.Fiat == "" {
+		o.Fiat = "USD"
+	}
+	if o.FiatAmountMicro <= 0 {
+		o.FiatAmountMicro = o.BaseAmountMicro
 	}
 	return &o, nil
 }

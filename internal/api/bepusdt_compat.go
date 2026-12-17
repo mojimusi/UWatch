@@ -94,6 +94,13 @@ func (s *Server) handleBEpusdtCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	amtStr := formatAnyAmount(payload["amount"])
+	fiatStr, _ := payload["fiat"].(string)
+	var explicitRate float64
+	if rawRate, ok := payload["rate"]; ok {
+		if r, perr := strconv.ParseFloat(formatAnyAmount(rawRate), 64); perr == nil && r > 0 {
+			explicitRate = r
+		}
+	}
 	notifyURL, _ := payload["notify_url"].(string)
 	redirectURL, _ := payload["redirect_url"].(string)
 	var timeoutSec int64
@@ -108,6 +115,8 @@ func (s *Server) handleBEpusdtCreate(w http.ResponseWriter, r *http.Request) {
 		MerchantOrderID: merchantOrderID,
 		Chain:           chainName,
 		Token:           tokenSym,
+		Fiat:            fiatStr,
+		ExplicitRate:    explicitRate,
 		AmountStr:       amtStr,
 		NotifyURL:       notifyURL,
 		RedirectURL:     redirectURL,
@@ -119,18 +128,23 @@ func (s *Server) handleBEpusdtCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actualAmtFloat, _ := strconv.ParseFloat(model.FormatAmountMicro(ord.ExpectedAmountMicro), 64)
-	baseAmtFloat, _ := strconv.ParseFloat(model.FormatAmountMicro(ord.BaseAmountMicro), 64)
+	// 严格对齐 v03413/BEpusdt 与 dujiao-next v1.6.1 (bepusdt.go:237-246)：
+	// data.fiat / data.amount / data.actual_amount 必须返回 string 类型！
+	fiatMicro := ord.FiatAmountMicro
+	if fiatMicro <= 0 {
+		fiatMicro = ord.BaseAmountMicro
+	}
 	payURL := fmt.Sprintf("%s/pay/%s?token=%s", s.cfg.Server.PublicBaseURL, ord.OrderID, ord.StatusToken)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status_code": 200,
 		"message":     "success",
 		"data": map[string]any{
+			"fiat":            ord.Fiat,
 			"trade_id":        ord.OrderID,
 			"order_id":        ord.MerchantOrderID,
-			"amount":          baseAmtFloat,
-			"actual_amount":   actualAmtFloat,
+			"amount":          model.FormatAmountMicro(fiatMicro),
+			"actual_amount":   model.FormatAmountMicro(ord.ExpectedAmountMicro),
 			"token":           ord.ReceiveAddress,
 			"expiration_time": ord.ExpiresAt - ord.CreatedAt,
 			"payment_url":     payURL,
